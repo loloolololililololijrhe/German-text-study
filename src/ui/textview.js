@@ -29,6 +29,7 @@ function idOf(word) {
  * `mount(text)` returns the text's element. `text` needs `sentences`, and the
  * reader's marks for this sitting: `hard` (word id -> its progress before it
  * was marked), `tapped` (word ids looked up) and `surfaces` (spellings tapped).
+ * With `count: false` a tap changes nothing about the learner's words.
  */
 export function createTextView({ sheet, onChange = () => {} }) {
   let text = null;
@@ -141,7 +142,9 @@ export function createTextView({ sheet, onChange = () => {} }) {
     text.surfaces[word.w.toLowerCase()] = true;
     if (!text.tapped[id]) {
       text.tapped[id] = true;
-      if (!isUnscored(word)) {
+      // In a text that does not count, a tap only shows the meaning. The
+      // learner can still mark the word hard by hand in the sheet.
+      if (!isUnscored(word) && text.count !== false) {
         // For the Stats tab: a lookup of a word that is in none of the lists.
         if (!store.index.byId.has(id)) text.out = (text.out || 0) + 1;
         if (store.state.prefs.autoHard) flag(word);

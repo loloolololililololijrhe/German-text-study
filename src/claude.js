@@ -2,7 +2,7 @@
 // browser to the Claude API using the learner's own key.
 
 import Anthropic from '@anthropic-ai/sdk';
-import { SYSTEM_PROMPT, TEXT_SCHEMA } from './lib/prompt.js';
+import { ANNOTATE_SYSTEM, SYSTEM_PROMPT, TEXT_SCHEMA } from './lib/prompt.js';
 import { MODELS } from './lib/models.js';
 
 export class GenerationError extends Error {
@@ -77,6 +77,29 @@ export async function generateText({ apiKey, model, prompt, onText, signal }) {
   }
   if (message.stop_reason === 'max_tokens') {
     throw new GenerationError('The text was cut off before it finished. Try a shorter length.');
+  }
+  return usageOf(message);
+}
+
+/**
+ * Prepare one part of a text the learner pasted in: the same stream of
+ * sentences as generateText gives, but copied from `prompt` instead of written.
+ */
+export async function annotateText({ apiKey, model, prompt, onText, signal }) {
+  const message = await ask({
+    apiKey,
+    model,
+    system: ANNOTATE_SYSTEM,
+    prompt,
+    schema: TEXT_SCHEMA,
+    effort: 'low',
+    maxTokens: 32000,
+    onText,
+    signal,
+  });
+  if (message.stop_reason === 'refusal') throw new GenerationError('Claude declined to prepare this text.');
+  if (message.stop_reason === 'max_tokens') {
+    throw new GenerationError('This part of the text was too long to prepare in one go.');
   }
   return usageOf(message);
 }

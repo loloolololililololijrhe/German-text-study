@@ -65,8 +65,8 @@ site are public.
 
 **Settings → Sync between devices**: create a GitHub token with only the `gist`
 permission and paste it in on each device. Your schedule, imported words,
-preferences, past texts and the numbers of the Stats tab are stored in a
-private gist on your account and merged every time the app opens or you finish
+preferences, past texts, your own pasted texts and the numbers of the Stats
+tab are stored in a private gist on your account and merged every time the app opens or you finish
 a text. The Claude API key is
 never synced.
 
@@ -137,6 +137,27 @@ rescheduled whenever they appear in a text.
 
 The **Words** tab shows every word with its status, when it is due, and its
 memory strength.
+
+## A text of your own
+
+**Read → Read a text of my own** lets you paste any German text and read it
+like a text written for you: every word can be tapped for its meaning, every
+sentence has a translation, and it can be read aloud.
+
+- Claude copies the text word for word and only adds the meanings and
+  translations. The app compares what comes back with what you pasted and
+  tells you if the wording differs.
+- A long text (up to 6,000 words) is cut into parts of about a page, at
+  paragraph ends where possible. The parts are prepared one after another, so
+  you can read the first while the rest is on its way. You can stop, and
+  prepare the rest later; a part that fails can be tried again.
+- **Count this text for my words** is off unless you switch it on, on the form
+  or while reading. Off, a tap only shows the meaning and nothing about your
+  words, your daily goal or the Stats tab changes; you can still mark a word
+  hard by hand. On, the text counts like one written for you.
+- When you finish, the text is kept under **My texts** on the History tab
+  until you delete it, and syncs to your other devices. There is room for
+  about 1.5 MB of such texts; when it is full, the app says so.
 
 ## Stats
 
@@ -237,7 +258,8 @@ The code is plain JavaScript modules built with Vite.
   (`prompt.js`),
   stream parsing (`textparse.js`), Anki import (`anki.js`), the daily goal
   (`goal.js`), the numbers of the Stats tab (`metrics.js`), tuning and saved
-  settings (`tune.js`), the level test (`leveltest.js`) and sync merging
+  settings (`tune.js`), the level test (`leveltest.js`), pasted texts
+  (`own.js`) and sync merging
   (`merge.js`). `tests/` covers all of it.
 - `src/ui/` holds the five screens, the shared text view and the charts
   (`chart.js`), `src/claude.js` the Claude API call and `src/gist.js` the sync

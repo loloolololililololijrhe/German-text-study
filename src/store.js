@@ -14,10 +14,11 @@ import {
 import { goalStatus, markRead } from './lib/goal.js';
 import { mergeTests } from './lib/leveltest.js';
 import { makePreset, settingsOf, withPreset, withoutPreset } from './lib/tune.js';
+import { addOwn, makeOwnEntry, mergeLibraries, removeOwn, sanitizeLibrary } from './lib/own.js';
 import { addRecord, emptyStats, mergeStats, newDeviceId, sanitizeStats, snapshotOf } from './lib/metrics.js';
 import { capHardness, maxHardOf } from './lib/scoring.js';
 import { dayKey, newPerDayOf } from './lib/srs.js';
-import { GIST_FILE, STATS_FILE, TEXTS_FILE, createGist, findGist, readGist, writeGist } from './gist.js';
+import { GIST_FILE, OWN_FILE, STATS_FILE, TEXTS_FILE, createGist, findGist, readGist, writeGist } from './gist.js';
 import common1 from './data/common-1.txt?raw';
 import common2 from './data/common-2.txt?raw';
 import common3 from './data/common-3.txt?raw';
@@ -28,6 +29,7 @@ const STATE_KEY = 'gts.state';
 const LOCAL_KEY = 'gts.local';
 const TEXTS_KEY = 'gts.texts';
 const STATS_KEY = 'gts.stats';
+const OWN_KEY = 'gts.own';
 export const BUILTIN_SRC = 'Common words';
 // deck.json is either a plain list of words or { name, words }.
 const deckWords = Array.isArray(defaultDeck) ? defaultDeck : defaultDeck.words || [];
@@ -60,6 +62,8 @@ export const store = {
   local: { apiKey: '', ghToken: '', gistId: '', voice: '', lastSync: 0, ...(read(LOCAL_KEY) || {}) },
   // Finished texts, newest first, kept for re-reading.
   history: sanitizeHistory(read(TEXTS_KEY)),
+  // Texts the learner pasted in, kept until they are deleted ("My texts").
+  own: sanitizeLibrary(read(OWN_KEY)),
   // The daily numbers shown on the Stats tab.
   stats: sanitizeStats(read(STATS_KEY)),
   index: null,
@@ -70,7 +74,7 @@ export const store = {
     return () => listeners.delete(fn);
   },
 
-  /** `what` tells views how much to redraw: 'progress', 'words', 'prefs', 'local', 'sync', 'history', 'stats'. */
+  /** `what` tells views how much to redraw: 'progress', 'words', 'prefs', 'local', 'sync', 'history', 'stats', 'own'. */
   emit(what) {
     for (const fn of listeners) fn(what);
   },
@@ -226,6 +230,37 @@ export const store = {
     this.syncSoon();
   },
 
+  /**
+   * Keep a pasted text under "My texts". Returns whether it was kept: there is
+   * only so much room, and a text that does not fit is left out.
+   */
+  addOwnText({ title, sentences, counted, changed }) {
+    const at = Date.now();
+    const entry = makeOwnEntry({
+      id: `${at}-${Math.random().toString(36).slice(2, 8)}`,
+      at,
+      title,
+      sentences,
+      counted,
+      changed,
+    });
+    const { lib, saved } = addOwn(this.own, entry);
+    if (!saved) return false;
+    this.own = lib;
+    write(OWN_KEY, this.own);
+    this.emit('own');
+    this.syncSoon();
+    return true;
+  },
+
+  /** Delete a pasted text, on all synced devices. */
+  deleteOwnText(id) {
+    this.own = removeOwn(this.own, id, Date.now());
+    write(OWN_KEY, this.own);
+    this.emit('own');
+    this.syncSoon();
+  },
+
   /** Forget all past texts, on all synced devices. */
   clearHistory() {
     this.history = { clearedAt: Date.now(), texts: [] };
@@ -330,6 +365,7 @@ export const store = {
           [GIST_FILE]: this.state,
           [TEXTS_FILE]: this.history,
           [STATS_FILE]: this.stats,
+          [OWN_FILE]: this.own,
         });
         this.setLocal({ gistId: id, lastSync: Date.now() });
       } else {
@@ -377,6 +413,18 @@ export const store = {
         if (!noStats && (!files[STATS_FILE] || statsText !== stableStringify(remoteStats))) {
           changed[STATS_FILE] = mergedStats;
         }
+
+        // The learner's own texts: all of them from both sides, less the deleted ones.
+        const remoteOwn = sanitizeLibrary(files[OWN_FILE]);
+        const mergedOwn = mergeLibraries(this.own, remoteOwn);
+        const ownText = stableStringify(mergedOwn);
+        if (ownText !== stableStringify(this.own)) {
+          this.own = mergedOwn;
+          write(OWN_KEY, this.own);
+          this.emit('own');
+        }
+        const noOwn = !files[OWN_FILE] && !mergedOwn.texts.length && !Object.keys(mergedOwn.gone).length;
+        if (!noOwn && (!files[OWN_FILE] || ownText !== stableStringify(remoteOwn))) changed[OWN_FILE] = mergedOwn;
 
         if (Object.keys(changed).length) await writeGist(token, id, changed);
         this.setLocal({ lastSync: Date.now() });

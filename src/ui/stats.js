@@ -88,6 +88,7 @@ const longDay = (day) => dateOf(day).toLocaleDateString('en-GB', { weekday: 'lon
 
 /** "A2:long" as "A2 · Long". */
 function kindName(key) {
+  if (key === 'own:text') return 'Your own texts';
   const [level, length] = key.split(':');
   return `${level} · ${LENGTHS[length]?.label || length}`;
 }

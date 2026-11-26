@@ -1862,3 +1862,63 @@ input[type='range'] {
   display: flex;
   gap: 8px;
 }
+
+/* ---- a text of the learner's own ----------------------------------------------- */
+
+.gen .own-open {
+  margin-top: 10px;
+}
+
+.own-form .field {
+  margin-top: 18px;
+}
+
+.own-text {
+  display: block;
+  min-height: 11rem;
+  resize: vertical;
+  font: 1.0625rem/1.6 var(--serif);
+}
+
+.own-form .field > .help {
+  margin-top: 6px;
+}
+
+.own-form .switch-row {
+  margin-top: 18px;
+}
+
+.own-form .btn-big {
+  margin-top: 22px;
+}
+
+.own-form .btn-quiet {
+  display: flex;
+  margin: 8px auto 0;
+}
+
+/* Whether the text on screen counts, under its title. */
+.own-count {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.list-title {
+  margin: 26px 0 4px;
+  font: 600 1.25rem/1.3 var(--serif);
+}
+
+.page-title + .list-title {
+  margin-top: 14px;
+}
+
+.list-title + .gen-info {
+  margin-bottom: 12px;
+}
+
+.text-foot .btn-danger {
+  border-color: transparent;
+}

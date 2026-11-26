@@ -7,7 +7,8 @@ import { hasMemory } from '../lib/srs.js';
 import { createStopwatch, tallyWords, textKey } from '../lib/metrics.js';
 import { SentenceStream } from '../lib/textparse.js';
 import { createTextView } from './textview.js';
-import { FORMS, LENGTHS, LEVELS, TOPICS, buildUserPrompt } from '../lib/prompt.js';
+import { FORMS, LENGTHS, LEVELS, TOPICS, buildAnnotatePrompt, buildUserPrompt } from '../lib/prompt.js';
+import { MAX_OWN_WORDS, countWords, sameWording, splitParts } from '../lib/own.js';
 import { DEFAULT_PREFS } from '../lib/merge.js';
 
 const TEXT_KEY = 'gts.text';
@@ -22,7 +23,12 @@ let abort = null; // AbortController while a text is being written
 let summary = null; // outcome of the text that was just finished
 let error = '';
 
+let pasting = false; // whether the form for a text of the learner's own is on screen
+let draft = { text: '', title: '', count: false }; // what is in that form
+let lastDraft = null; // the form as it was sent, in case nothing could be prepared
+
 let view; // the text on screen: tapping, marking, read-aloud
+let metaEl = null;
 let watch = null; // time spent reading the text on screen
 let showing = false; // whether the Read tab is the one on screen
 let titleEl = null;
@@ -31,7 +37,10 @@ let footEl = null;
 function loadText() {
   try {
     const t = JSON.parse(localStorage.getItem(TEXT_KEY) || 'null');
-    if (!t || !Array.isArray(t.sentences) || !t.sentences.length) return null;
+    if (!t || !Array.isArray(t.sentences)) return null;
+    // Of a pasted text, a part that was still arriving when the page closed is prepared again.
+    if (t.own) t.sentences.length = Math.min(t.sentences.length, t.own.done || 0);
+    if (!t.sentences.length) return null;
     // A page closed mid-stream leaves a partial text; keep what arrived.
     return { hard: {}, tapped: {}, surfaces: {}, targets: [], ...t, complete: true };
   } catch {
@@ -119,7 +128,7 @@ function pauseWatch() {
 }
 
 function render() {
-  fill(root, text ? renderText() : renderGenerator());
+  fill(root, text ? renderText() : pasting ? renderPaste() : renderGenerator());
 }
 
 // ---- choosing the next text ---------------------------------------------
@@ -234,7 +243,270 @@ function renderGenerator() {
       { class: 'btn btn-primary btn-big', type: 'button', disabled: !hasKey || !hasWords, onclick: generate },
       'Generate text',
     ),
+    h(
+      'button',
+      {
+        class: 'btn btn-big own-open',
+        type: 'button',
+        onclick: () => {
+          pasting = true;
+          error = '';
+          render();
+          window.scrollTo(0, 0);
+        },
+      },
+      'Read a text of my own',
+    ),
   );
+}
+
+// ---- a text of the learner's own -------------------------------------------
+
+/** The form for pasting a text. Claude copies it word for word and makes every word tappable. */
+function renderPaste() {
+  const hasKey = !!store.local.apiKey;
+  const info = h('p', { class: 'help', role: 'status' });
+  const start = h('button', { class: 'btn btn-primary btn-big', type: 'button', onclick: startOwn }, 'Prepare my text');
+  const paint = () => {
+    const n = countWords(draft.text);
+    const parts = n ? splitParts(draft.text).length : 0;
+    const over = n > MAX_OWN_WORDS;
+    info.textContent = !n
+      ? 'Nothing pasted yet.'
+      : over
+        ? `${n.toLocaleString('en')} words. A text may have ${MAX_OWN_WORDS.toLocaleString('en')} at most: paste it in two or more goes.`
+        : `${plural(n, 'word')}, prepared in ${plural(parts, 'part')}. Each part is one request to Claude.`;
+    start.disabled = !hasKey || !n || over;
+  };
+  paint();
+  const close = () => {
+    pasting = false;
+    error = '';
+    render();
+    window.scrollTo(0, 0);
+  };
+  const area = h('textarea', {
+    class: 'input own-text',
+    rows: '10',
+    lang: 'de',
+    spellcheck: 'false',
+    placeholder: 'Paste the German text here',
+    'aria-label': 'Your text',
+    oninput: (e) => {
+      draft.text = e.target.value;
+      paint();
+    },
+  });
+  // A textarea takes its content as a property, not as an attribute.
+  area.value = draft.text;
+  return h(
+    'section',
+    { class: 'gen own-form' },
+    h('h1', { class: 'page-title' }, 'A text of your own'),
+    h(
+      'p',
+      { class: 'gen-info' },
+      'Paste any German text. Claude keeps your wording and adds the meaning of every word and a translation of each sentence, so that you can tap what you do not know.',
+    ),
+    h('label', { class: 'field' }, h('span', { class: 'label' }, 'Your text'), area, info),
+    h(
+      'label',
+      { class: 'field' },
+      h('span', { class: 'label' }, 'Title (optional)'),
+      h('input', {
+        class: 'input',
+        type: 'text',
+        maxlength: '120',
+        value: draft.title,
+        placeholder: 'Left empty, Claude gives it one',
+        'aria-label': 'Title',
+        oninput: (e) => {
+          draft.title = e.target.value;
+        },
+      }),
+    ),
+    h(
+      'label',
+      { class: 'switch-row' },
+      h(
+        'span',
+        null,
+        h('span', { class: 'switch-title' }, 'Count this text for my words'),
+        h('span', { class: 'help' }, COUNT_HELP),
+      ),
+      h('input', {
+        class: 'switch',
+        type: 'checkbox',
+        checked: draft.count,
+        onchange: (e) => {
+          draft.count = e.target.checked;
+        },
+      }),
+    ),
+    error && h('p', { class: 'notice is-error', role: 'alert' }, error),
+    !hasKey &&
+      h(
+        'div',
+        { class: 'notice has-action' },
+        h('p', null, 'Texts are prepared by Claude. Add your Claude API key once to get started.'),
+        h('button', { class: 'btn', type: 'button', onclick: openSettings }, 'Open settings'),
+      ),
+    start,
+    h('button', { class: 'btn btn-quiet', type: 'button', onclick: close }, 'Back'),
+    h(
+      'p',
+      { class: 'foot-hint' },
+      'A long text is cut into parts of about a page, which are prepared one after another: you can start reading the first while the rest is on its way. Afterwards the text is kept under “My texts” on the History tab.',
+    ),
+  );
+}
+
+const COUNT_HELP =
+  'Off: tapping a word only shows its meaning and your words stay as they are, unless you mark one hard yourself. On: it counts like a text written for you, so untapped words count as read, lookups count against a word, and it goes towards your daily goal and the Stats tab.';
+
+function startOwn() {
+  const parts = splitParts(draft.text);
+  if (!parts.length || abort) return;
+  const title = draft.title.trim();
+  lastDraft = { ...draft };
+  text = {
+    title,
+    level: '',
+    form: 'prose',
+    targets: [],
+    extras: [],
+    // parts: the text as pasted, cut up; next: the part to prepare next;
+    // done: how many sentences the finished parts have; changed: parts whose
+    // wording did not come back as pasted.
+    own: { parts, next: 0, done: 0, changed: [] },
+    count: draft.count,
+    t0: Date.now(),
+    sentences: [],
+    hard: {},
+    tapped: {},
+    surfaces: {},
+    complete: false,
+  };
+  draft = { text: '', title: '', count: false };
+  pasting = false;
+  summary = null;
+  error = '';
+  watch = createStopwatch();
+  render();
+  window.scrollTo(0, 0);
+  prepare();
+}
+
+/** Have Claude prepare the parts of the pasted text that are not ready yet, one after another. */
+async function prepare() {
+  if (abort || !text?.own) return;
+  const mine = text;
+  const { own } = mine;
+  abort = new AbortController();
+  const { signal } = abort;
+  renderFooter();
+  let failed = '';
+  let dropped = false;
+  try {
+    const { annotateText } = await import('../claude.js').catch(() => {
+      throw new Error('Could not load the connection to Claude. Check your internet connection and try again.');
+    });
+    while (own.next < own.parts.length) {
+      const i = own.next;
+      const stream = new SentenceStream();
+      const used = await annotateText({
+        apiKey: store.local.apiKey,
+        model: store.state.prefs.model,
+        prompt: buildAnnotatePrompt({ part: own.parts[i], index: i, total: own.parts.length, title: mine.title }),
+        signal,
+        onText(chunk) {
+          if (text !== mine) return;
+          const fresh = stream.push(chunk);
+          if (i === 0 && stream.title && !mine.title) {
+            mine.title = stream.title;
+            titleEl.textContent = mine.title;
+          }
+          for (const s of fresh) {
+            mine.sentences.push(s);
+            view.appendSentence(mine.sentences.length - 1);
+          }
+          if (fresh.length && mine.wait == null) {
+            // The first sentence is here: the wait is over and reading can begin.
+            mine.wait = Date.now() - mine.t0;
+            resumeWatch();
+          }
+          if (fresh.length) saveText();
+        },
+      });
+      if (text !== mine) return;
+      const got = mine.sentences.slice(own.done);
+      if (!got.length) throw new Error('Claude returned nothing for this part. Please try again.');
+      if (!sameWording(own.parts[i], got.map((s) => s.de).join(' '))) own.changed.push(i);
+      mine.inTok = (mine.inTok || 0) + used.inTok;
+      mine.outTok = (mine.outTok || 0) + used.outTok;
+      if (i === 0) mine.gen = Date.now() - mine.t0;
+      own.next = i + 1;
+      own.done = mine.sentences.length;
+      saveText();
+      paintMeta();
+      renderFooter();
+    }
+  } catch (err) {
+    if (text !== mine) return;
+    if (!err.aborted) failed = err.message;
+    // A part that did not arrive whole is dropped, so that it can be prepared again cleanly.
+    dropped = mine.sentences.length > own.done;
+    mine.sentences.length = own.done;
+  }
+  if (text !== mine) return;
+  abort = null;
+  if (!mine.sentences.length) {
+    // Nothing could be prepared: back to the form, with the text still in it.
+    text = null;
+    watch = null;
+    draft = lastDraft || draft;
+    pasting = true;
+    error = failed;
+    saveText();
+    render();
+    return;
+  }
+  mine.complete = own.next >= own.parts.length;
+  saveText();
+  if (dropped) render();
+  else renderFooter();
+  if (failed) toast(failed);
+}
+
+/** Close a pasted text: it is kept under "My texts", and counts only if the learner said so. */
+function finishOwn() {
+  const { own } = text;
+  const left = own.parts.length - own.next;
+  if (
+    left > 0 &&
+    !confirm(
+      `${plural(left, 'part')} of this text ${left === 1 ? 'is' : 'are'} not prepared yet. Finish anyway? Only what is on screen is kept.`,
+    )
+  ) {
+    return;
+  }
+  abort?.abort();
+  abort = null;
+  finish(text.count === true);
+}
+
+function discardOwn() {
+  if (!confirm('Discard this text? It is not kept and nothing is counted.')) return;
+  abort?.abort();
+  abort = null;
+  view.stopListening();
+  sheet.close();
+  text = null;
+  watch = null;
+  summary = null;
+  saveText();
+  render();
+  window.scrollTo(0, 0);
 }
 
 /** A choice among a few options; the form is redrawn to show the new one. */
@@ -296,11 +568,22 @@ function renderSummary() {
   const parts = [];
   if (summary.credit) {
     parts.push(`${plural(summary.up, 'word')} reviewed${summary.due ? `, ${summary.due} of them due` : ''}`);
-  } else parts.push('Text skipped, nothing counted as read');
+  } else if (summary.own) parts.push('Nothing counted');
+  else parts.push('Text skipped, nothing counted as read');
   if (summary.hard) parts.push(`${plural(summary.hard, 'word')} marked hard`);
   if (summary.started) parts.push(`${plural(summary.started, 'new word')} started`);
   if (summary.goalMet) parts.push('Daily goal reached');
-  return h('p', { class: 'notice is-good', role: 'status' }, icon('check', 18), parts.join(' · '));
+  if (summary.own && summary.kept) parts.push('Kept under “My texts” on the History tab');
+  const line = h('p', { class: 'notice is-good', role: 'status' }, icon('check', 18), parts.join(' · '));
+  if (!summary.own || summary.kept) return line;
+  return [
+    line,
+    h(
+      'p',
+      { class: 'notice is-error', role: 'alert' },
+      'The text could not be kept: “My texts” is full. Delete a text on the History tab to make room.',
+    ),
+  ];
 }
 
 // ---- writing a text -------------------------------------------------------
@@ -421,6 +704,8 @@ function renderText() {
     .map(([kind, n]) => `${n} ${kind}`)
     .join(', ');
   const meta = [text.level, plural(text.targets.length, 'target word') + (mix ? `: ${mix}` : '')];
+  metaEl = h('p', { class: 'text-meta' }, meta.join(' · '));
+  paintMeta();
 
   return h(
     'article',
@@ -428,17 +713,58 @@ function renderText() {
     h(
       'header',
       { class: 'text-head' },
-      h('p', { class: 'text-meta' }, meta.join(' · ')),
+      metaEl,
       titleEl,
       h('div', { class: 'text-tools' }, listenBtn, h('span', { class: 'text-hint' }, 'Tap any word you do not know')),
+      text.own && countSwitch(),
     ),
     bodyEl,
     footEl,
   );
 }
 
+/** For a pasted text, the line above the title says how much of it is ready. */
+function paintMeta() {
+  if (!metaEl || !text?.own) return;
+  const { own } = text;
+  const words = text.sentences.slice(0, own.done).reduce((n, s) => n + s.words.length, 0);
+  const total = own.parts.length;
+  metaEl.textContent = [
+    'Your own text',
+    words ? plural(words, 'word') : '',
+    total > 1 ? `${own.next} of ${total} parts ready` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Whether a pasted text counts for the learner's words. It can be changed until the text is finished. */
+function countSwitch() {
+  return h(
+    'label',
+    { class: 'switch-row own-count' },
+    h(
+      'span',
+      null,
+      h('span', { class: 'switch-title' }, 'Count this text for my words'),
+      h('span', { class: 'help' }, 'Off: a tap only shows the meaning. On: it counts like a text written for you.'),
+    ),
+    h('input', {
+      class: 'switch',
+      type: 'checkbox',
+      checked: text.count === true,
+      onchange: (e) => {
+        text.count = e.target.checked;
+        saveText();
+        renderFooter();
+      },
+    }),
+  );
+}
+
 function renderFooter() {
   if (!footEl) return;
+  if (text?.own) return renderOwnFooter();
   if (abort) {
     fill(
       footEl,
@@ -464,6 +790,51 @@ function renderFooter() {
   );
 }
 
+function renderOwnFooter() {
+  const { own } = text;
+  const total = own.parts.length;
+  const left = total - own.next;
+  fill(
+    footEl,
+    abort &&
+      h(
+        'p',
+        { class: 'writing', role: 'status' },
+        h('span', { class: 'dots' }, h('i'), h('i'), h('i')),
+        total > 1 ? `Preparing part ${own.next + 1} of ${total}` : 'Preparing your text',
+      ),
+    abort && h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => abort?.abort() }, 'Stop preparing'),
+    !abort &&
+      left > 0 &&
+      h(
+        'button',
+        { class: 'btn btn-big', type: 'button', onclick: prepare },
+        `Prepare the rest (${plural(left, 'part')})`,
+      ),
+    own.changed.length > 0 &&
+      h(
+        'p',
+        { class: 'notice' },
+        total > 1
+          ? `Claude did not return ${own.changed.length === 1 ? `part ${own.changed[0] + 1}` : `parts ${own.changed.map((i) => i + 1).join(', ')}`} word for word. Small differences from what you pasted are possible there.`
+          : 'Claude did not return the text word for word. Small differences from what you pasted are possible.',
+      ),
+    h(
+      'button',
+      { class: 'btn btn-primary btn-big', type: 'button', disabled: !text.sentences.length, onclick: finishOwn },
+      'Done reading',
+    ),
+    h('button', { class: 'btn btn-quiet', type: 'button', onclick: discardOwn }, 'Discard this text'),
+    h(
+      'p',
+      { class: 'foot-hint' },
+      text.count === true
+        ? 'This text counts: Done counts every word of yours that you did not tap as read. The text is kept under “My texts” either way.'
+        : 'This text does not count: Done changes nothing about your words. The text is kept under “My texts” either way.',
+    ),
+  );
+}
+
 // ---- finishing -------------------------------------------------------------
 
 /**
@@ -476,9 +847,12 @@ function finish(credit) {
   view.stopListening();
   sheet.close();
   const now = Date.now();
+  // A pasted text that does not count leaves the learner's words and numbers alone.
+  const own = !!text.own;
+  const silent = own && !credit;
 
   const present = new Set();
-  for (const s of text.sentences) {
+  for (const s of silent ? [] : text.sentences) {
     for (const w of s.words) {
       const e = store.index.find(w.l);
       if (e) present.add(e.id);
@@ -488,7 +862,7 @@ function finish(credit) {
   // them in the running text instead.
   const running = text.sentences.map((s) => s.de.toLowerCase()).join(' ');
   const tappedPhrase = new Set();
-  for (const e of store.index.phrases) {
+  for (const e of silent ? [] : store.index.phrases) {
     const phrase = e.id.toLowerCase();
     if (!running.includes(phrase)) continue;
     present.add(e.id);
@@ -521,13 +895,22 @@ function finish(credit) {
   ).length;
   store.addIntroduced(started);
 
-  summary = { credit, up, due, hard: Object.keys(text.hard).length, started };
+  summary = { credit, up, due, hard: Object.keys(text.hard).length, started, own };
   if (credit) {
     // A text that was read counts towards the daily goal and is kept for the History tab.
     const before = store.goal();
     store.addRead();
     summary.goalMet = !before.met && store.goal().met;
-    store.addText({ title: text.title, level: text.level, sentences: text.sentences, hard: summary.hard });
+    if (!own) store.addText({ title: text.title, level: text.level, sentences: text.sentences, hard: summary.hard });
+  }
+  // A pasted text goes to "My texts", whether it counted or not.
+  if (own) {
+    summary.kept = store.addOwnText({
+      title: text.title,
+      sentences: text.sentences,
+      counted: credit,
+      changed: text.own.changed.length > 0,
+    });
   }
   // This text's numbers for the Stats tab: the request, and for a text that was read, the reading.
   const counts = { inTok: text.inTok, outTok: text.outTok };
@@ -549,14 +932,15 @@ function finish(credit) {
       extrasUsed: extras.filter((id) => present.has(id)).length,
     });
   } else counts.skipped = 1;
-  const key = textKey(text.level, text.length || store.state.prefs.length);
+  const key = own ? textKey('own', 'text') : textKey(text.level, text.length || store.state.prefs.length);
 
-  rememberTitle(text.title);
+  // Titles of texts written for the learner are remembered, so that the next one differs.
+  if (!own) rememberTitle(text.title);
   text = null;
   watch = null;
   saveText();
   store.setProgressMany(updates);
-  store.addStats(key, counts);
+  if (!silent) store.addStats(key, counts);
   render();
   window.scrollTo(0, 0);
   store.syncNow();
