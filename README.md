@@ -144,6 +144,12 @@ memory strength.
 like a text written for you: every word can be tapped for its meaning, every
 sentence has a translation, and it can be read aloud.
 
+- Instead of pasting you can photograph a page: **Take a photo** opens the
+  camera, **Choose photos** takes up to ten pictures in the order of the
+  pages. Claude reads the text off each one and puts it in the text box,
+  where you can correct it before you go on. A large photo is shrunk to 2,000
+  pixels on its longer side before it is sent; the app does not keep it. A
+  photo that cannot be read says why.
 - Claude copies the text word for word and only adds the meanings and
   translations. The app compares what comes back with what you pasted and
   tells you if the wording differs.
@@ -259,7 +265,7 @@ The code is plain JavaScript modules built with Vite.
   stream parsing (`textparse.js`), Anki import (`anki.js`), the daily goal
   (`goal.js`), the numbers of the Stats tab (`metrics.js`), tuning and saved
   settings (`tune.js`), the level test (`leveltest.js`), pasted texts
-  (`own.js`) and sync merging
+  (`own.js`), reading text off photos (`scan.js`) and sync merging
   (`merge.js`). `tests/` covers all of it.
 - `src/ui/` holds the five screens, the shared text view and the charts
   (`chart.js`), `src/claude.js` the Claude API call and `src/gist.js` the sync

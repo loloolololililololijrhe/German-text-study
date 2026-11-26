@@ -1922,3 +1922,18 @@ input[type='range'] {
 .text-foot .btn-danger {
   border-color: transparent;
 }
+
+/* Reading the text off a photo, under the text box. */
+.scan .btn-row {
+  margin-top: 10px;
+}
+
+.scan .notice,
+.scan .writing {
+  margin: 12px 0 0;
+}
+
+.scan > .help {
+  display: block;
+  margin-top: 8px;
+}

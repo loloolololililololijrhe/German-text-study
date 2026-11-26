@@ -23,7 +23,8 @@ function usageOf(message) {
 
 /**
  * Send one request whose answer must follow `schema`, and return the finished
- * message. `onText` receives the answer piece by piece as it arrives.
+ * message. `prompt` is the text to send, or a list of content blocks when a
+ * picture goes with it. `onText` receives the answer piece by piece as it arrives.
  */
 async function ask({ apiKey, model, system, prompt, schema, effort, maxTokens, onText, signal }) {
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
@@ -108,9 +109,9 @@ export async function annotateText({ apiKey, model, prompt, onText, signal }) {
  * Ask for an answer in the shape of `schema` and return it parsed, with the
  * tokens used: { answer, inTok, outTok }. Rejects with GenerationError.
  */
-export async function askJson({ apiKey, model, system, prompt, schema, signal }) {
-  // Weighing a learner's numbers deserves more thought than writing a short text.
-  const message = await ask({ apiKey, model, system, prompt, schema, effort: 'medium', maxTokens: 16000, signal });
+export async function askJson({ apiKey, model, system, prompt, schema, effort = 'medium', signal }) {
+  // By default with more thought than a short text gets: weighing a learner's numbers deserves it.
+  const message = await ask({ apiKey, model, system, prompt, schema, effort, maxTokens: 16000, signal });
   if (message.stop_reason === 'refusal') throw new GenerationError('Claude declined to answer this request.');
   if (message.stop_reason === 'max_tokens') throw new GenerationError('Claude’s answer was cut off. Please try again.');
   const text = (message.content || [])

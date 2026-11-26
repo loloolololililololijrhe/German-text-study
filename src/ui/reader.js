@@ -9,6 +9,8 @@ import { SentenceStream } from '../lib/textparse.js';
 import { createTextView } from './textview.js';
 import { FORMS, LENGTHS, LEVELS, TOPICS, buildAnnotatePrompt, buildUserPrompt } from '../lib/prompt.js';
 import { MAX_OWN_WORDS, countWords, sameWording, splitParts } from '../lib/own.js';
+import { MAX_PHOTOS, SCAN_SCHEMA, SCAN_SYSTEM, addScan, buildScanContent, readScan } from '../lib/scan.js';
+import { pickPhotos, shrinkPhoto } from './photo.js';
 import { DEFAULT_PREFS } from '../lib/merge.js';
 
 const TEXT_KEY = 'gts.text';
@@ -26,6 +28,8 @@ let error = '';
 let pasting = false; // whether the form for a text of the learner's own is on screen
 let draft = { text: '', title: '', count: false }; // what is in that form
 let lastDraft = null; // the form as it was sent, in case nothing could be prepared
+let scan = null; // while photos are being read: { at, total, abort }
+let scanNote = ''; // what went wrong with the photos read last, if anything
 
 let view; // the text on screen: tapping, marking, read-aloud
 let metaEl = null;
@@ -280,6 +284,9 @@ function renderPaste() {
   };
   paint();
   const close = () => {
+    scan?.abort.abort();
+    scan = null;
+    scanNote = '';
     pasting = false;
     error = '';
     render();
@@ -309,6 +316,7 @@ function renderPaste() {
       'Paste any German text. Claude keeps your wording and adds the meaning of every word and a translation of each sentence, so that you can tap what you do not know.',
     ),
     h('label', { class: 'field' }, h('span', { class: 'label' }, 'Your text'), area, info),
+    scanRow(),
     h(
       'label',
       { class: 'field' },
@@ -359,6 +367,102 @@ function renderPaste() {
       'A long text is cut into parts of about a page, which are prepared one after another: you can start reading the first while the rest is on its way. Afterwards the text is kept under “My texts” on the History tab.',
     ),
   );
+}
+
+/** Under the text box: reading the text off photos, which is then added to the box. */
+function scanRow() {
+  const hasKey = !!store.local.apiKey;
+  if (scan) {
+    return h(
+      'div',
+      { class: 'scan' },
+      h(
+        'p',
+        { class: 'writing', role: 'status' },
+        h('span', { class: 'dots' }, h('i'), h('i'), h('i')),
+        scan.total > 1 ? `Reading photo ${scan.at + 1} of ${scan.total}` : 'Reading the photo',
+      ),
+      h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => scan?.abort.abort() }, 'Cancel'),
+    );
+  }
+  return h(
+    'div',
+    { class: 'scan' },
+    h(
+      'div',
+      { class: 'btn-row' },
+      h(
+        'button',
+        { class: 'btn', type: 'button', disabled: !hasKey, onclick: () => scanPhotos(true) },
+        icon('camera', 18),
+        'Take a photo',
+      ),
+      h(
+        'button',
+        { class: 'btn', type: 'button', disabled: !hasKey, onclick: () => scanPhotos(false) },
+        icon('upload', 18),
+        'Choose photos',
+      ),
+    ),
+    scanNote && h('p', { class: 'notice', role: 'alert' }, scanNote),
+    h(
+      'span',
+      { class: 'help' },
+      `Or photograph a page: Claude reads the text off it and puts it in the box above, where you can correct it. Up to ${MAX_PHOTOS} photos at a time, in the order of the pages. A photo goes to Claude with your API key and is not kept by the app.`,
+    ),
+  );
+}
+
+/** Have Claude read the text off photos the learner takes or chooses, and add it to the text box. */
+async function scanPhotos(camera) {
+  if (scan) return;
+  const files = await pickPhotos({ camera });
+  if (!files.length || scan || !pasting) return;
+  scan = { at: 0, total: files.length, abort: new AbortController() };
+  scanNote = '';
+  render();
+  const mine = scan;
+  const notes = [];
+  let added = 0;
+  try {
+    const { askJson } = await import('../claude.js').catch(() => {
+      throw new Error('Could not load the connection to Claude. Check your internet connection and try again.');
+    });
+    for (const [i, file] of files.entries()) {
+      mine.at = i;
+      if (scan === mine && pasting && !text) render();
+      const image = await shrinkPhoto(file);
+      const { answer } = await askJson({
+        apiKey: store.local.apiKey,
+        model: store.state.prefs.model,
+        system: SCAN_SYSTEM,
+        prompt: buildScanContent({ ...image, index: i, total: files.length }),
+        schema: SCAN_SCHEMA,
+        effort: 'low',
+        signal: mine.abort.signal,
+      });
+      if (scan !== mine) return;
+      const page = readScan(answer);
+      if (page.text) {
+        draft.text = addScan(draft.text, page.text);
+        added++;
+      }
+      if (page.problem) notes.push(files.length > 1 ? `Photo ${i + 1}: ${page.problem}` : page.problem);
+    }
+  } catch (err) {
+    if (!err.aborted) notes.push(err.message);
+  }
+  if (scan !== mine) return;
+  scan = null;
+  scanNote = notes.join(' ');
+  if (added) {
+    toast(
+      added === 1
+        ? 'The text of the photo was added. Check it before you go on.'
+        : `The text of ${added} photos was added. Check it before you go on.`,
+    );
+  }
+  if (pasting && !text) render();
 }
 
 const COUNT_HELP =
