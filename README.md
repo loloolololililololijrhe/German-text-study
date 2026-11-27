@@ -56,6 +56,12 @@ leaves its words out of your word list and your texts, for example the common
 words if you only want your deck. Nothing is deleted: the words and their
 progress come back when you turn the list on again.
 
+A word you tap that is in none of the lists in use normally goes into the
+list **Added while reading**. While that list is turned off, nothing is added
+by a tap, but the word's sheet offers **Save for later**: the word is put into
+the list as a hard word and waits there. Settings shows how many words a
+turned-off list holds, and they come into use when you turn it on.
+
 The built-in deck is `src/data/deck.json`:
 `{ "name": "...", "words": [{ "de": "der Hund", "en": "dog" }, ...] }`.
 Only put a list there that you are free to publish: the repository and the

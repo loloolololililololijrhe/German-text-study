@@ -29,6 +29,7 @@ function idOf(word) {
  * `mount(text)` returns the text's element. `text` needs `sentences`, and the
  * reader's marks for this sitting: `hard` (word id -> its progress before it
  * was marked), `tapped` (word ids looked up) and `surfaces` (spellings tapped).
+ * Words saved for later (see stash) are noted in `stashed` the same way as `hard`.
  * With `count: false` a tap changes nothing about the learner's words.
  */
 export function createTextView({ sheet, onChange = () => {} }) {
@@ -101,9 +102,12 @@ export function createTextView({ sheet, onChange = () => {} }) {
 
   function paintWord(el, word) {
     const id = idOf(word);
-    const marked = id in text.hard;
+    // Marked in this sitting: as a hard word, or saved for later.
+    const marked = id in text.hard || id in (text.stashed || {});
+    // A hard word from earlier counts only if its list is in use.
+    const hard = store.index.byId.has(id) && (store.progressOf(id)?.s ?? 0) < 0;
     el.classList.toggle('is-marked', marked);
-    el.classList.toggle('is-hard', !marked && (store.progressOf(id)?.s ?? 0) < 0);
+    el.classList.toggle('is-hard', !marked && hard);
     el.classList.toggle('is-looked', !marked && !!text.tapped[id]);
   }
 
@@ -177,6 +181,30 @@ export function createTextView({ sheet, onChange = () => {} }) {
     onChange();
   }
 
+  /**
+   * Save a word for later. This is for a word outside the lists in use while
+   * "Added while reading" is turned off: the word is kept in that list as a
+   * hard word, and comes up in texts once the learner turns the list on. A
+   * word that already waits in a list that is off keeps its place there.
+   */
+  function stash(word) {
+    const id = idOf(word);
+    text.stashed ||= {};
+    if (!id || id in text.stashed) return;
+    if (!store.state.custom[id]) store.addCustom([{ de: word.l || word.w, en: word.g || '?', src: FROM_TEXT }]);
+    const before = store.progressOf(id) || null;
+    text.stashed[id] = before;
+    store.setProgress(id, markHard(before, Date.now(), rulesOf(store.state.prefs)));
+    onChange();
+  }
+
+  function unstash(id) {
+    const before = text.stashed[id];
+    delete text.stashed[id];
+    store.setProgress(id, before ? { ...before, u: Date.now() } : resetWord(Date.now()));
+    onChange();
+  }
+
   function unflag(id) {
     const before = text.hard[id];
     delete text.hard[id];
@@ -209,7 +237,13 @@ export function createTextView({ sheet, onChange = () => {} }) {
       const p = store.progressOf(id);
       const marked = id in text.hard;
       const hard = (p?.s ?? 0) < 0;
-      const scored = !isUnscored(word) && (!!entry || !store.isListOff(FROM_TEXT));
+      const listOff = store.isListOff(FROM_TEXT);
+      const scored = !isUnscored(word) && (!!entry || !listOff);
+      // A word outside the lists in use, while the list such words go to is off: it can be saved for later.
+      const outside = !isUnscored(word) && !entry && listOff;
+      const stashed = outside && id in (text.stashed || {});
+      const waiting = outside && !stashed && !!store.state.custom[id] && hard;
+      const home = store.state.custom[id]?.src || FROM_TEXT;
       const base = entry?.de || word.l;
       const showBase = base && (base.toLowerCase() !== word.w.toLowerCase() || (entry && entry.en !== word.g));
 
@@ -249,8 +283,30 @@ export function createTextView({ sheet, onChange = () => {} }) {
               icon('check', 18),
               'I know this now',
             ),
+          outside &&
+            (stashed
+              ? h(
+                  'button',
+                  { class: 'btn btn-hard is-on', type: 'button', onclick: () => (unstash(id), draw()) },
+                  icon('flag', 18),
+                  'Saved for later · Undo',
+                )
+              : h(
+                  'button',
+                  { class: 'btn btn-hard', type: 'button', disabled: waiting, onclick: () => (stash(word), draw()) },
+                  icon('flag', 18),
+                  waiting ? 'Saved for later' : 'Save for later',
+                )),
           h('button', { class: 'btn', type: 'button', onclick: () => openSentence(si) }, 'Whole sentence'),
         ),
+        outside &&
+          h(
+            'p',
+            { class: 'ws-note' },
+            stashed || waiting
+              ? `Saved in “${home}”, which is turned off. The word comes up in your texts once you turn that list on in Settings.`
+              : `“${FROM_TEXT}” is turned off. Saving keeps the word in that list for when you turn it on.`,
+          ),
       );
     };
     draw();

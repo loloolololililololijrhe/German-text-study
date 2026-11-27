@@ -663,7 +663,11 @@ function drawSources() {
             'label',
             { class: 'source' },
             h('span', { class: 'source-name' }, list.name),
-            h('span', { class: 'sources-n' }, list.on ? plural(list.count, 'word') : 'off'),
+            h(
+              'span',
+              { class: 'sources-n' },
+              list.on ? plural(list.count, 'word') : `off · ${plural(list.count, 'word')}`,
+            ),
             h('input', {
               class: 'switch',
               type: 'checkbox',
@@ -679,7 +683,7 @@ function drawSources() {
     h(
       'p',
       { class: 'help' },
-      'Turn a list off to leave its words out of your word list and your texts. Nothing is deleted: the words and their progress come back when you turn it on again.',
+      'Turn a list off to leave its words out of your word list and your texts. Nothing is deleted: the words and their progress come back when you turn it on again. While “Added while reading” is off, a word outside your lists can still be put into it from a text with “Save for later”; it waits there until you turn the list on.',
     ),
     added > 0 &&
       h(

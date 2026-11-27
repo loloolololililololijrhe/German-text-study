@@ -108,14 +108,22 @@ export const store = {
 
   /** Every word list with whether it is on and how many words it adds to the list. */
   lists() {
+    const sources = { builtin, deck, custom: this.state.custom };
     const off = new Set(this.state.prefs.listsOff);
-    const counts = new Map();
-    for (const e of this.index.list) counts.set(e.src, (counts.get(e.src) || 0) + 1);
-    return listNames({ builtin, deck, custom: this.state.custom }).map((name) => ({
-      name,
-      on: !off.has(name),
-      count: counts.get(name) || 0,
-    }));
+    const countIn = (index, name) => index.list.reduce((n, e) => n + (e.src === name ? 1 : 0), 0);
+    return listNames(sources).map((name) => {
+      const on = !off.has(name);
+      // For a list that is off: the words it would add if it were turned on.
+      const index = on
+        ? this.index
+        : buildWordIndex(
+            withoutLists(
+              sources,
+              [...off].filter((x) => x !== name),
+            ),
+          );
+      return { name, on, count: countIn(index, name) };
+    });
   },
 
   isListOff(name) {
