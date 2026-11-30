@@ -200,6 +200,28 @@ without a tap or scroll. The numbers start from the first text you finish after
 this tab was added; they cannot be reconstructed for earlier texts. Each device
 keeps its own record of a day, and syncing adds them up.
 
+## When the next level is reached
+
+The Stats tab has a card, for example **On the way to B1**, that estimates
+when your texts can move up a level. You are ready when three things hold:
+
+1. Every word of your own lists has been started.
+2. The pile of hard words is small: about one word in thirteen of your lists,
+   which is 75 for a deck of 1,000.
+3. You look up 3.5 words or fewer per 100 among the words your texts were not
+   teaching, which shows that the level itself has become comfortable.
+
+The first two are projected day by day from your last 14 days: how many texts
+you read, how many new words they start, how many words become hard and how
+many hard words are cleared. The card gives the time and the date, lists what
+is still missing, and lets you try 3, 5 or 10 texts a day instead of your own
+pace. If more words become hard than are cleared, it says that there is no end
+in sight and why. When all three hold, a button moves your texts up.
+
+It needs five finished texts within 14 days. It is a projection, not a
+promise: it assumes you keep reading at that pace and looking words up as
+often as now. The level test in Settings checks grammar and reading as well.
+
 ## Tuning the settings
 
 **Stats → Tune my settings** asks Claude to look at your numbers and suggest
@@ -270,7 +292,8 @@ The code is plain JavaScript modules built with Vite.
   (`prompt.js`),
   stream parsing (`textparse.js`), Anki import (`anki.js`), the daily goal
   (`goal.js`), the numbers of the Stats tab (`metrics.js`), tuning and saved
-  settings (`tune.js`), the level test (`leveltest.js`), pasted texts
+  settings (`tune.js`), the estimate for the next level (`forecast.js`), the
+  level test (`leveltest.js`), pasted texts
   (`own.js`), reading text off photos (`scan.js`) and sync merging
   (`merge.js`). `tests/` covers all of it.
 - `src/ui/` holds the five screens, the shared text view and the charts

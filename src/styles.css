@@ -1943,3 +1943,56 @@ input[type='range'] {
   display: block;
   margin-top: 8px;
 }
+
+/* ---- the estimate for the next level ----------------------------------------- */
+
+.lv-big {
+  margin: 0;
+  font: 600 1.75rem/1.2 var(--sans);
+  letter-spacing: -0.01em;
+}
+
+.lv-big.is-ready {
+  color: var(--accent);
+}
+
+.lv-under {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.lv-list {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lv-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.lv-list .icon,
+.lv-open {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+}
+
+.lv-list .is-done .icon {
+  color: var(--accent);
+}
+
+/* Not there yet: an empty ring where the tick will go. */
+.lv-open {
+  border: 2px solid var(--line);
+  border-radius: 50%;
+}
+
+.lv-list + .help {
+  margin-top: 14px;
+}

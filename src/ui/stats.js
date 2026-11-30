@@ -1,9 +1,21 @@
 // The Stats tab: what the app has measured about the learner's reading.
 
 import { store } from '../store.js';
-import { fill, h, plural, segmented, toast } from './dom.js';
+import { fill, h, icon, plural, segmented, toast } from './dom.js';
 import { timeChart } from './chart.js';
 import { tuneCard } from './tune.js';
+import { FROM_TEXT } from './textview.js';
+import {
+  EASY_LOOKUPS,
+  MIN_TEXTS,
+  WINDOW_DAYS,
+  hardTarget,
+  measure,
+  nextLevel,
+  project,
+  spanText,
+  writtenCounts,
+} from '../lib/forecast.js';
 import { textGoalOf } from '../lib/goal.js';
 import {
   bucket,
@@ -20,9 +32,9 @@ import {
   toCsv,
   totalsOf,
 } from '../lib/metrics.js';
-import { LENGTHS } from '../lib/prompt.js';
-import { hardStepOf, maxHardOf } from '../lib/scoring.js';
-import { dayKey, retentionOf } from '../lib/srs.js';
+import { LENGTHS, LEVELS } from '../lib/prompt.js';
+import { hardStepOf, maxHardOf, statusOf } from '../lib/scoring.js';
+import { DAY, dayKey, newPerDayOf, retentionOf } from '../lib/srs.js';
 
 const RANGES = [
   { id: 'today', label: 'Today' },
@@ -46,6 +58,7 @@ let root;
 let range = '7';
 let showing = false;
 let charts = [];
+let paceChoice = 'mine'; // the texts a day the estimate assumes: the learner's own pace, or a number
 
 export function mountStats(el) {
   root = el;
@@ -215,6 +228,7 @@ function render() {
         'No numbers yet. From the next text you finish, the app keeps count of your reading time, your lookups, and how your words move between new, hard, learning and known.',
       ),
     hasAny && tiles(c, active, span),
+    hasAny && levelCard(stats, prefs),
     hasAny && tuneCard(),
     hasAny && lookupCard(c, prefs),
     hasAny && range !== 'today' && wordsCard(stats, days),
@@ -246,6 +260,156 @@ function tiles(c, active, span) {
     tile('Words looked up', num(lookups), c.texts ? `${one(per(lookups, c.texts))} a text` : ''),
     tile('New words started', num(c.started), c.texts ? `${one(per(c.started, c.texts))} a text` : ''),
     tile('Hard words cleared', num(c.cleared), `${num(c.marked)} marked hard`),
+  );
+}
+
+/**
+ * When the learner can move up a level, projected from their last two weeks.
+ * It does not follow the days chosen at the top: an estimate from one day
+ * would not mean much.
+ */
+function levelCard(stats, prefs) {
+  const today = dayKey(Date.now());
+  const span = Math.min(WINDOW_DAYS, daySpan(firstDay(stats), today));
+  const c = writtenCounts(totalsOf(stats, daysEnding(today, span)).byKey);
+  const next = nextLevel(prefs.level, Object.keys(LEVELS));
+  const title = next ? `On the way to ${next}` : `Finishing your words at ${prefs.level}`;
+  if (c.texts < MIN_TEXTS) {
+    return card(
+      title,
+      h(
+        'p',
+        { class: 'help' },
+        `An estimate of when you are ready appears here once you have finished ${MIN_TEXTS} texts written for you within ${WINDOW_DAYS} days. So far: ${c.texts}.`,
+      ),
+    );
+  }
+
+  const m = measure(c, span);
+  let newLeft = 0;
+  let own = 0;
+  let hard = 0;
+  for (const e of store.index.list) {
+    const status = statusOf(store.progressOf(e.id));
+    if (status === 'hard') hard++;
+    if (!e.priority) continue;
+    own++;
+    if (status === 'new') newLeft++;
+  }
+  const target = hardTarget(own);
+  const pace = paceChoice === 'mine' ? m.pace : paceChoice;
+  const r = project({
+    m,
+    pace,
+    newLeft,
+    hard,
+    target,
+    newPerDay: newPerDayOf(prefs),
+    sure: maxHardOf(prefs) === 1,
+    outAdds: prefs.autoHard !== false && !store.isListOff(FROM_TEXT),
+  });
+  const easy = m.easyLookups != null && m.easyLookups <= EASY_LOOKUPS;
+  const ready = r.days === 0 && easy;
+  const when = (days) =>
+    new Date(Date.now() + days * DAY).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+  const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
+  let headline;
+  let under;
+  if (ready) {
+    headline = next ? `Ready for ${next}` : 'Your words are done';
+    under = next
+      ? `Your numbers say the texts can move up. The ${next} test under Settings checks your grammar and reading as well.`
+      : `${prefs.level} is the highest level the app writes.`;
+  } else if (r.days === 0) {
+    headline = 'Nearly there';
+    under = 'Your words are ready. What is left is the last line below.';
+  } else if (r.days != null) {
+    headline = capital(spanText(r.days));
+    under = `Around ${when(r.days)}, at ${one(pace)} ${pace === 1 ? 'text' : 'texts'} a day, which is about ${duration(pace * m.minutesPerText * 60)} of reading a day.`;
+  } else {
+    headline = 'No end in sight at this rate';
+    under =
+      r.stuck === 'new'
+        ? 'No new words are being started, so the rest of your list is never reached. Raise “New words a day” in Settings.'
+        : `More words become hard than are cleared, even once the new words are done: about ${one(r.later.into)} against ${one(r.later.cleared)} per text. You look up ${pct(m.relook)} of your hard words again.`;
+  }
+
+  const line = (done, text) =>
+    h(
+      'li',
+      { class: done ? 'is-done' : null },
+      done ? icon('check', 18) : h('span', { class: 'lv-open' }),
+      h('span', null, text),
+    );
+  const grows = r.peak > hard + 10;
+
+  return card(
+    title,
+    h('p', { class: `lv-big${ready ? ' is-ready' : ''}` }, headline),
+    h('p', { class: 'lv-under' }, under),
+    ready &&
+      next &&
+      h(
+        'div',
+        { class: 'btn-row' },
+        h(
+          'button',
+          {
+            class: 'btn btn-primary',
+            type: 'button',
+            onclick: () => {
+              store.updatePrefs({ level: next });
+              toast(`Your texts are now written at ${next}`);
+            },
+          },
+          `Use ${next} for my texts`,
+        ),
+      ),
+    !ready &&
+      h(
+        'div',
+        { class: 'field' },
+        h('span', { class: 'label' }, `Texts a day (yours is ${one(m.pace)})`),
+        segmented(
+          [{ id: 'mine', label: 'Yours' }, ...[3, 5, 10].map((n) => ({ id: n, label: String(n) }))],
+          paceChoice,
+          (id) => {
+            paceChoice = id;
+            render();
+          },
+          'Texts a day for the estimate',
+        ),
+      ),
+    h(
+      'ul',
+      { class: 'lv-list' },
+      line(
+        newLeft === 0,
+        newLeft === 0
+          ? 'Every word of your lists has been started.'
+          : `${plural(newLeft, 'new word')} still to start${r.newDays != null ? `: done in ${spanText(r.newDays)}` : ''}.`,
+      ),
+      line(
+        hard <= target,
+        hard <= target
+          ? `${plural(hard, 'hard word')}: ${target} or fewer is the mark.`
+          : `${plural(hard, 'hard word')}, and ${target} or fewer is the mark${r.days ? `: there in ${spanText(r.days)}` : ''}.${grows ? ` The pile grows to about ${r.peak} first, while new words keep coming.` : ''}`,
+      ),
+      line(
+        easy,
+        m.easyLookups == null
+          ? 'Lookups among words the texts were not teaching: no numbers yet.'
+          : `${one(m.easyLookups)} lookups per 100 words among the words your texts were not teaching: ${EASY_LOOKUPS} or fewer shows the level has become comfortable.`,
+      ),
+    ),
+    h(
+      'p',
+      { class: 'help' },
+      `Per text, about ${one(r.now.into)} words become hard and ${one(r.now.cleared)} are cleared.`,
+      newLeft > 0 && ` Once the new words are done, about ${one(r.later.into)} become hard per text.`,
+      ` This is a projection from the ${plural(c.texts, 'text')} of your last ${plural(span, 'day')}. It assumes that you read at the pace shown and go on looking words up as often as now, so take it as a rough guide.`,
+    ),
   );
 }
 
